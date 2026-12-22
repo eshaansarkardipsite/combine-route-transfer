@@ -1,0 +1,33 @@
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+O=Path("work/research")
+p=pd.read_csv(O/"strict_separation_predictions.csv")
+scores=p.groupby(["year","model","nfl_id"]).sqerr.mean().groupby(["year","model"]).mean().pow(.5).unstack()
+e=p.groupby(["nfl_id","model"]).sqerr.mean().unstack()
+delta=(e.base-e.matched).to_numpy()
+rng=np.random.default_rng(42)
+boot=delta[rng.integers(0,len(delta),size=(10000,len(delta)))].mean(axis=1)
+fig,(ax,bx)=plt.subplots(1,2,figsize=(13,5.2),gridspec_kw={"width_ratios":[1.15,1]})
+x=np.arange(len(scores))
+ax.bar(x-.18,scores.base,.36,color="#527997",label="Generic speed baseline")
+ax.bar(x+.18,scores.matched,.36,color="#168b79",label="+ matched speed")
+ax.set_xticks(x,[str(y) for y in scores.index])
+ax.set_ylim(0,max(scores.max())*1.28)
+ax.set_ylabel("Relative separation RMSE (yards)")
+ax.set_title("A. Held-out draft classes",loc="left",weight="bold")
+ax.legend(frameon=False,fontsize=9,loc="upper left")
+bx.hist(boot,bins=45,color="#527997",alpha=.9)
+bx.axvline(0,color="#b75a38",lw=2,label="No gain")
+bx.axvline(delta.mean(),color="#168b79",lw=2,label="Observed gain")
+bx.set_title("B. Player bootstrap",loc="left",weight="bold")
+bx.set_xlabel("MSE gain (yards²)")
+bx.set_ylabel("Resamples")
+bx.legend(frameon=False,fontsize=9)
+fig.suptitle("Matched route speed adds no clear separation gain",x=.08,ha="left",weight="bold",fontsize=16)
+fig.text(.08,.025,"53 receivers • 10,000 paired resamples of fixed held-out predictions",fontsize=10,color="#46596a")
+fig.tight_layout(rect=[0,.06,1,.93])
+fig.savefig(O/"figures"/"strict_comparison.png",dpi=160)
+plt.close(fig)
