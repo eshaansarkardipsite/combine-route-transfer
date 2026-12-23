@@ -20,7 +20,7 @@ jobs:
   publish-notebook:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     environment: kaggle-publish
     steps:
       - name: Check out trusted main branch
@@ -76,19 +76,128 @@ jobs:
           PY
 
       - name: Publish a new Kaggle notebook version
+        id: publish
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           EXECUTE_AFTER_PUBLISH: ${{ inputs.execute_after_publish }}
         run: |
           set -euo pipefail
-          if [ "$EXECUTE_AFTER_PUBLISH" = "true" ]; then
-            kaggle kernels push --path .kaggle-publish/kernel
-          else
+          if [ "$EXECUTE_AFTER_PUBLISH" != "true" ]; then
             kaggle kernels push --path .kaggle-publish/kernel --no-run
+            echo "Execution was not requested; skipping output retrieval."
+            exit 0
           fi
+
+          push_output="$(kaggle kernels push --path .kaggle-publish/kernel 2>&1)" || {
+            printf '%s\\n' "$push_output"
+            exit 1
+          }
+          printf '%s\\n' "$push_output"
+          version="$(printf '%s\\n' "$push_output" | sed -nE 's/.*Kernel version ([0-9]+) successfully pushed.*/\\1/p' | tail -n 1)"
+          if [ -z "$version" ]; then
+            echo "Could not identify the Kaggle kernel version from the push response."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Kaggle version $version was submitted for execution."
+
+      - name: Wait for Kaggle execution
+        if: inputs.execute_after_publish
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KERNEL_BASE: eshaansarkar/combine-movement-transfer-exploratory-audit
+          KERNEL_VERSION: ${{ steps.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          kernel_ref="$KERNEL_BASE/$KERNEL_VERSION"
+          deadline=$((SECONDS + 2100))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            status="$(kaggle kernels status "$kernel_ref" 2>&1)" || {
+              printf '%s\\n' "$status"
+              exit 1
+            }
+            printf '%s\\n' "$status"
+            if printf '%s' "$status" | grep -Eiq 'COMPLETE|SUCCEEDED'; then
+              echo "Kaggle execution completed successfully."
+              exit 0
+            fi
+            if printf '%s' "$status" | grep -Eiq 'ERROR|FAILED|CANCELLED'; then
+              echo "Kaggle execution ended unsuccessfully."
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "Timed out waiting for Kaggle execution after 35 minutes."
+          exit 1
+
+      - name: Download and validate public dataset outputs
+        if: inputs.execute_after_publish
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KERNEL_BASE: eshaansarkar/combine-movement-transfer-exploratory-audit
+          KERNEL_VERSION: ${{ steps.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p kaggle-kernel-output public_dataset
+          kaggle kernels output "$KERNEL_BASE/$KERNEL_VERSION" --path kaggle-kernel-output
+
+          python - <<'PY'
+          import csv
+          import shutil
+          from pathlib import Path
+
+          source = Path("kaggle-kernel-output")
+          destination = Path("public_dataset")
+          required = {
+              "data_card.md",
+              "game_window_sensitivity.csv",
+              "separation_evaluation.csv",
+          }
+          found = {}
+          for path in source.rglob("*"):
+              if path.is_file() and path.name in required:
+                  if path.name in found:
+                      raise SystemExit(f"Duplicate output filename found: {path.name}")
+                  found[path.name] = path
+
+          missing = required - found.keys()
+          if missing:
+              print("Downloaded output tree:")
+              for path in sorted(p for p in source.rglob("*") if p.is_file()):
+                  print(f" - {path}")
+              raise SystemExit(f"Missing expected public dataset files: {sorted(missing)}")
+
+          for name in sorted(required):
+              shutil.copy2(found[name], destination / name)
+
+          for name in ("game_window_sensitivity.csv", "separation_evaluation.csv"):
+              path = destination / name
+              with path.open(newline="", encoding="utf-8-sig") as stream:
+                  rows = list(csv.DictReader(stream))
+              if not rows:
+                  raise SystemExit(f"{name} contains no data rows.")
+              print(f"Validated {name}: {len(rows)} data rows; columns={list(rows[0])}")
+
+          card = (destination / "data_card.md").read_text(encoding="utf-8").strip()
+          if not card:
+              raise SystemExit("data_card.md is empty.")
+
+          print("Validated public dataset files:")
+          for path in sorted(destination.iterdir()):
+              print(f" - {path.name} ({path.stat().st_size} bytes)")
+          PY
+
+      - name: Upload public dataset files as a workflow artifact
+        if: inputs.execute_after_publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaggle-public-dataset-v${{ steps.publish.outputs.version }}
+          path: public_dataset/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Report published notebook
         if: success()
         run: |
-          echo "Kaggle notebook version upload completed."
+          echo "Kaggle notebook publishing workflow completed."
           echo "https://www.kaggle.com/code/eshaansarkar/combine-movement-transfer-exploratory-audit"
