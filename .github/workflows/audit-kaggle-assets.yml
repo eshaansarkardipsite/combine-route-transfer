@@ -34,35 +34,39 @@ jobs:
           kaggle datasets metadata eshaansarkar/combine-route-transfer-evaluation --path audit/dataset
           kaggle datasets files eshaansarkar/combine-route-transfer-evaluation --csv > audit/dataset/remote-files.csv
           python - <<'PY'
-          import csv, json
+          import csv, json, os
           from pathlib import Path
 
           root = Path("audit/dataset")
           metadata = json.loads((root / "dataset-metadata.json").read_text(encoding="utf-8"))
           rows = list(csv.DictReader((root / "remote-files.csv").open(encoding="utf-8", newline="")))
           expected = "eshaansarkar/combine-route-transfer-evaluation"
-          if metadata.get("id") != expected:
-              raise SystemExit(f"Dataset handle mismatch: {metadata.get('id')!r}")
+          # Kaggle's downloaded metadata is an upload template and may omit the remote handle.
+          # The two successful CLI requests above are explicitly scoped to the expected handle.
+          title = metadata.get("title")
+          if not isinstance(title, str) or not title.strip():
+              raise SystemExit(f"Downloaded metadata has no usable title; keys={sorted(metadata)}")
+          licenses = metadata.get("licenses", [])
+          if not isinstance(licenses, list):
+              raise SystemExit("Dataset metadata has an unexpected licenses field.")
+
           summary = [
-              "# Kaggle dataset audit",
-              "",
+              "# Kaggle dataset audit", "",
               f"- Dataset: [{expected}](https://www.kaggle.com/datasets/{expected})",
-              f"- Title: {metadata.get('title', 'unknown')}",
-              f"- Remote files listed: {len(rows)}",
-              "",
-              "## Remote file manifest",
-              "",
-              "| File | Size |",
-              "|---|---:|",
+              f"- Title: {title}",
+              f"- Metadata keys: {', '.join(sorted(metadata))}",
+              f"- License entries in metadata template: {len(licenses)}",
+              f"- Remote files listed: {len(rows)}", "",
+              "## Remote file manifest", "", "| File | Size |", "|---|---:|",
           ]
           for row in rows:
-              name = row.get("name") or row.get("fileName") or str(row)
-              size = row.get("totalBytes") or row.get("size") or "unknown"
+              name = row.get("name") or row.get("fileName") or row.get("file_name") or str(row)
+              size = row.get("totalBytes") or row.get("size") or row.get("total_bytes") or "unknown"
               summary.append(f"| {name} | {size} |")
           Path("audit/dataset/summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
-          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
               out.write("\n".join(summary) + "\n")
-          print(f"Verified dataset metadata for {expected}; {len(rows)} remote file entries.")
+          print(f"Retrieved metadata and {len(rows)} remote file entries for {expected}.")
           PY
 
       - name: Upload audit report
