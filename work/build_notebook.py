@@ -134,8 +134,24 @@ The following code fits the raw-speed, generic-adjusted ridge model on the full 
 """)
 code(source("portable_model"))
 code("""publish_frame = pd.read_csv(OUT / "route_specific_cohort.csv")
+players_before = publish_frame.nfl_id.nunique()
+publish_frame = publish_frame[
+    publish_frame.groupby("nfl_id").route.transform("nunique") >= 2
+].reset_index(drop=True)
+route_counts = publish_frame.route.value_counts()
+underrepresented = [route for route in ROUTES if route_counts.get(route, 0) < 2]
+if underrepresented:
+    raise ValueError(
+        "Portable export requires at least two eligible player observations "
+        f"for every required route; underrepresented routes: {underrepresented}"
+    )
 publish_state = save_model(publish_frame, OUT / "route_ridge.json")
-print("Exported portable model with", len(publish_state["coefficients"]), "coefficients.")
+print(
+    "Exported portable model with", len(publish_state["coefficients"]),
+    "coefficients from", publish_frame.nfl_id.nunique(), "receivers;",
+    players_before - publish_frame.nfl_id.nunique(),
+    "one-route receivers excluded."
+)
 """)
 md("""## Sensitivity to the game window
 
