@@ -56,8 +56,12 @@ jobs:
           if not metadata_path.is_file():
               raise SystemExit("Kaggle metadata download did not produce dataset-metadata.json.")
           metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-          if metadata.get("id") != "eshaansarkar/combine-route-transfer-evaluation":
-              raise SystemExit(f"Dataset ID mismatch: {metadata.get('id')!r}")
+          # The Kaggle CLI's metadata download may expose the numeric datasetId
+          # rather than the Data Package "id" slug. The metadata command above
+          # is already scoped to the exact dataset slug, so validate the
+          # downloaded document's shape without requiring a field Kaggle omits.
+          if not isinstance(metadata, dict) or not metadata.get("title"):
+              raise SystemExit("Downloaded Kaggle metadata is not a valid dataset metadata object.")
 
           required = ("data_card.md", "game_window_sensitivity.csv", "separation_evaluation.csv")
           for name in required:
