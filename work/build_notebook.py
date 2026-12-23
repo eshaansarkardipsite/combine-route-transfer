@@ -60,6 +60,11 @@ The feature is the 90th percentile of smoothed movement speed within a drill. Ga
 
 The following cells build the cohort and compare absolute and relative outcomes. Coverage, down and distance are retrospective context variables. These experiments are exploratory and reuse the same three draft classes.
 """)
+md("""## Route taxonomy audit
+
+Before interpreting the route-specific model, inspect the actual Combine drill labels and NFL play route labels in the official data. In particular, CURL-to-HITCH is only a proposed approximation; this audit reports aggregate player and observation counts without assuming those labels are interchangeable. The primary mapping will not be changed until these counts and the available route definitions have been reviewed.
+""")
+code(source("route_taxonomy_audit"))
 code(source("route_specific"))
 code(source("validate_routes"))
 md("""## Within-player comparison
