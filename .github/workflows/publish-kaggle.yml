@@ -89,11 +89,11 @@ jobs:
           fi
 
           push_output="$(kaggle kernels push --path .kaggle-publish/kernel 2>&1)" || {
-            printf '%s\\n' "$push_output"
+            printf '%s\n' "$push_output"
             exit 1
           }
-          printf '%s\\n' "$push_output"
-          version="$(printf '%s\\n' "$push_output" | sed -nE 's/.*Kernel version ([0-9]+) successfully pushed.*/\\1/p' | tail -n 1)"
+          printf '%s\n' "$push_output"
+          version="$(printf '%s\n' "$push_output" | sed -nE 's/.*Kernel version ([0-9]+) successfully pushed.*/\1/p' | tail -n 1)"
           if [ -z "$version" ]; then
             echo "Could not identify the Kaggle kernel version from the push response."
             exit 1
@@ -113,10 +113,10 @@ jobs:
           deadline=$((SECONDS + 2100))
           while [ "$SECONDS" -lt "$deadline" ]; do
             status="$(kaggle kernels status "$kernel_ref" 2>&1)" || {
-              printf '%s\\n' "$status"
+              printf '%s\n' "$status"
               exit 1
             }
-            printf '%s\\n' "$status"
+            printf '%s\n' "$status"
             if printf '%s' "$status" | grep -Eiq 'COMPLETE|SUCCEEDED'; then
               echo "Kaggle execution completed successfully."
               exit 0
