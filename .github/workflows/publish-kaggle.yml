@@ -1,0 +1,94 @@
+name: Publish Kaggle notebook
+
+on:
+  workflow_dispatch:
+    inputs:
+      execute_after_publish:
+        description: "Run the notebook on Kaggle after creating the version (leave false for a save-only publish)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kaggle-publish
+  cancel-in-progress: false
+
+jobs:
+  publish-notebook:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: kaggle-publish
+    steps:
+      - name: Check out trusted main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Kaggle CLI
+        run: python -m pip install --upgrade kaggle
+
+      - name: Pull current Kaggle notebook metadata
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$KAGGLE_API_TOKEN"
+          kaggle kernels pull eshaansarkar/combine-movement-transfer-exploratory-audit \
+            --path .kaggle-publish/kernel --metadata
+
+      - name: Prepare the repository notebook without changing Kaggle inputs
+        run: |
+          python - <<'PY'
+          import json
+          import shutil
+          from pathlib import Path
+
+          folder = Path(".kaggle-publish/kernel").resolve()
+          metadata_path = folder / "kernel-metadata.json"
+          source_notebook = Path("analysis.ipynb")
+          if not metadata_path.is_file():
+              raise SystemExit("Kaggle did not return kernel-metadata.json; refusing to guess notebook inputs.")
+          if not source_notebook.is_file():
+              raise SystemExit("analysis.ipynb is missing.")
+          metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+          expected_id = "eshaansarkar/combine-movement-transfer-exploratory-audit"
+          if metadata.get("id") != expected_id:
+              raise SystemExit(f"Pulled kernel ID mismatch: {metadata.get('id')!r}")
+          code_file = metadata.get("code_file")
+          if not isinstance(code_file, str) or not code_file.endswith(".ipynb"):
+              raise SystemExit(f"Expected an existing notebook code_file, got {code_file!r}; refusing to replace it.")
+          destination = (folder / code_file).resolve()
+          if folder not in destination.parents:
+              raise SystemExit("Kaggle code_file escaped the staging directory.")
+          destination.parent.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(source_notebook, destination)
+          print(f"Prepared {code_file}; retained Kaggle's existing metadata and data-source attachments.")
+          PY
+
+      - name: Publish a new Kaggle notebook version
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          EXECUTE_AFTER_PUBLISH: ${{ inputs.execute_after_publish }}
+        run: |
+          set -euo pipefail
+          if [ "$EXECUTE_AFTER_PUBLISH" = "true" ]; then
+            kaggle kernels push --path .kaggle-publish/kernel
+          else
+            kaggle kernels push --path .kaggle-publish/kernel --no-run
+          fi
+
+      - name: Report published notebook
+        if: success()
+        run: |
+          echo "Kaggle notebook version upload completed."
+          echo "https://www.kaggle.com/code/eshaansarkar/combine-movement-transfer-exploratory-audit"
