@@ -1,0 +1,86 @@
+name: Publish reviewed Kaggle dataset
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kaggle-dataset-publish
+  cancel-in-progress: false
+
+jobs:
+  publish-dataset:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: kaggle-publish
+    steps:
+      - name: Check out trusted main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Kaggle CLI
+        run: python -m pip install --upgrade kaggle
+
+      - name: Pull existing Kaggle dataset metadata
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          DATASET_ID: eshaansarkar/combine-route-transfer-evaluation
+        run: |
+          set -euo pipefail
+          test -n "$KAGGLE_API_TOKEN"
+          mkdir -p .kaggle-dataset
+          kaggle datasets metadata "$DATASET_ID" -p .kaggle-dataset
+
+      - name: Stage and validate reviewed aggregate files
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import csv
+          import json
+          import shutil
+          from pathlib import Path
+
+          source = Path("data")
+          stage = Path(".kaggle-dataset")
+          metadata_path = stage / "dataset-metadata.json"
+          if not metadata_path.is_file():
+              raise SystemExit("Kaggle metadata download did not produce dataset-metadata.json.")
+          metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+          if metadata.get("id") != "eshaansarkar/combine-route-transfer-evaluation":
+              raise SystemExit(f"Dataset ID mismatch: {metadata.get('id')!r}")
+
+          required = ("data_card.md", "game_window_sensitivity.csv", "separation_evaluation.csv")
+          for name in required:
+              path = source / name
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit(f"Missing or empty reviewed file: {path}")
+              shutil.copy2(path, stage / name)
+
+          for name in ("game_window_sensitivity.csv", "separation_evaluation.csv"):
+              with (stage / name).open(newline="", encoding="utf-8-sig") as stream:
+                  rows = list(csv.DictReader(stream))
+              if not rows:
+                  raise SystemExit(f"{name} has no data rows.")
+              print(f"{name}: validated {len(rows)} rows")
+
+          print("Existing Kaggle dataset identity and metadata retained.")
+          PY
+
+      - name: Publish a new version of the existing Kaggle dataset
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          kaggle datasets version \
+            -p .kaggle-dataset \
+            -m "Publish reviewed aggregate evaluation outputs from notebook version 13"
