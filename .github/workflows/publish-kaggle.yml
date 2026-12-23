@@ -37,6 +37,9 @@ jobs:
       - name: Install Kaggle CLI
         run: python -m pip install --upgrade kaggle
 
+      - name: Build notebook from repository analysis modules
+        run: python work/build_notebook.py
+
       - name: Pull current Kaggle notebook metadata
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
@@ -55,11 +58,11 @@ jobs:
 
           folder = Path(".kaggle-publish/kernel").resolve()
           metadata_path = folder / "kernel-metadata.json"
-          source_notebook = Path("analysis.ipynb")
+          source_notebook = Path("work/kaggle_notebook/combine-movement-transfer.ipynb")
           if not metadata_path.is_file():
               raise SystemExit("Kaggle did not return kernel-metadata.json; refusing to guess notebook inputs.")
           if not source_notebook.is_file():
-              raise SystemExit("analysis.ipynb is missing.")
+              raise SystemExit("Generated repository notebook is missing; build step did not produce it.")
           metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
           expected_id = "eshaansarkar/combine-movement-transfer-exploratory-audit"
           if metadata.get("id") != expected_id:
@@ -72,7 +75,10 @@ jobs:
               raise SystemExit("Kaggle code_file escaped the staging directory.")
           destination.parent.mkdir(parents=True, exist_ok=True)
           shutil.copyfile(source_notebook, destination)
-          print(f"Prepared {code_file}; retained Kaggle's existing metadata and data-source attachments.")
+          notebook = json.loads(destination.read_text(encoding="utf-8"))
+          if not any("route_taxonomy_audit" in "".join(cell.get("source", [])) for cell in notebook.get("cells", [])):
+              raise SystemExit("Generated notebook is missing the route taxonomy audit cell.")
+          print(f"Prepared {code_file} from the repository builder; retained Kaggle's existing metadata and data-source attachments.")
           PY
 
       - name: Publish a new Kaggle notebook version
@@ -186,6 +192,49 @@ jobs:
           for path in sorted(destination.iterdir()):
               print(f" - {path.name} ({path.stat().st_size} bytes)")
           PY
+
+      - name: Validate route taxonomy audit outputs
+        if: inputs.execute_after_publish
+        run: |
+          set -euo pipefail
+          mkdir -p route_taxonomy_audit
+          python - <<'PY'
+          import csv
+          import shutil
+          from pathlib import Path
+
+          source = Path("kaggle-kernel-output")
+          destination = Path("route_taxonomy_audit")
+          required = {
+              "route_taxonomy_combine_counts.csv",
+              "route_taxonomy_game_counts.csv",
+          }
+          found = {}
+          for path in source.rglob("*"):
+              if path.is_file() and path.name in required:
+                  if path.name in found:
+                      raise SystemExit(f"Duplicate audit output filename: {path.name}")
+                  found[path.name] = path
+          missing = required - found.keys()
+          if missing:
+              raise SystemExit(f"Missing route taxonomy audit outputs: {sorted(missing)}")
+          for name in sorted(required):
+              shutil.copy2(found[name], destination / name)
+              with (destination / name).open(newline="", encoding="utf-8-sig") as stream:
+                  rows = list(csv.DictReader(stream))
+              if not rows:
+                  raise SystemExit(f"{name} contains no aggregate rows.")
+              print(f"Validated {name}: {len(rows)} aggregate labels.")
+          PY
+
+      - name: Upload route taxonomy audit as a separate workflow artifact
+        if: inputs.execute_after_publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: route-taxonomy-audit-v${{ steps.publish.outputs.version }}
+          path: route_taxonomy_audit/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload public dataset files as a workflow artifact
         if: inputs.execute_after_publish
