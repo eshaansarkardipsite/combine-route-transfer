@@ -227,6 +227,52 @@ jobs:
               print(f"Validated {name}: {len(rows)} aggregate labels.")
           PY
 
+      - name: Validate CURL-excluded route sensitivity output
+        if: inputs.execute_after_publish
+        run: |
+          set -euo pipefail
+          mkdir -p route_taxonomy_sensitivity
+          python - <<'PY'
+          import csv
+          import math
+          from pathlib import Path
+
+          source = Path("kaggle-kernel-output")
+          matches = [p for p in source.rglob("route_taxonomy_no_curl_sensitivity.csv") if p.is_file()]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected exactly one CURL-excluded sensitivity output, found {len(matches)}")
+          path = matches[0]
+          with path.open(newline="", encoding="utf-8-sig") as stream:
+              rows = list(csv.DictReader(stream))
+          required = {"scope", "model", "players", "mse_gain", "ci_lower", "ci_upper", "permutation_p_value", "retained_routes", "excluded_mapping", "permutations"}
+          if not rows or not required.issubset(rows[0]):
+              raise SystemExit("CURL-excluded sensitivity CSV is empty or missing required columns.")
+          summary = [row for row in rows if row["scope"] == "paired_player_bootstrap"]
+          if len(summary) != 1:
+              raise SystemExit(f"Expected one paired bootstrap summary row, found {len(summary)}")
+          row = summary[0]
+          for key in ("mse_gain", "ci_lower", "ci_upper", "permutation_p_value"):
+              value = float(row[key])
+              if not math.isfinite(value):
+                  raise SystemExit(f"{key} is not finite")
+          if row["retained_routes"] != "GO,OUT,SLANT" or row["excluded_mapping"] != "CURL_ROUTE_RIGHT to HITCH":
+              raise SystemExit("Sensitivity metadata does not match the intended route exclusion.")
+          if int(row["players"]) < 2 or int(row["permutations"]) < 1:
+              raise SystemExit("Sensitivity output has insufficient players or permutations.")
+          import shutil
+          shutil.copy2(path, Path("route_taxonomy_sensitivity") / path.name)
+          print(f"Validated CURL-excluded sensitivity result: {len(rows)} aggregate rows.")
+          PY
+
+      - name: Upload CURL-excluded route sensitivity as a separate workflow artifact
+        if: inputs.execute_after_publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: route-taxonomy-no-curl-v${{ steps.publish.outputs.version }}
+          path: route_taxonomy_sensitivity/
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload route taxonomy audit as a separate workflow artifact
         if: inputs.execute_after_publish
         uses: actions/upload-artifact@v4

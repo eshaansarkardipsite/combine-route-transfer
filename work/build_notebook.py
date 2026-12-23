@@ -74,6 +74,19 @@ if Path("/kaggle/working").exists():
         shutil.copy2(OUT / name, Path("/kaggle/working") / name)
 """)
 code(source("route_specific"))
+md("""## Route taxonomy sensitivity: exclude CURL-to-HITCH
+
+The taxonomy audit shows that CURL is a common Combine drill, but aggregate counts alone do not establish that it is equivalent to the NFL HITCH route. This sensitivity analysis removes every HITCH row sourced from CURL_ROUTE_RIGHT and repeats the same draft-class holdout comparison on GO, OUT and SLANT only. The three-route result is reported separately; it does not replace the four-route primary analysis. Players must retain at least two distinct routes. A paired player bootstrap and within-player route-speed permutation quantify uncertainty.
+""")
+code(source("route_taxonomy_sensitivity"))
+code("""# Make the aggregate sensitivity result available in Kaggle notebook outputs.
+if Path("/kaggle/working").exists():
+    import shutil
+    shutil.copy2(
+        OUT / "route_taxonomy_no_curl_sensitivity.csv",
+        Path("/kaggle/working") / "route_taxonomy_no_curl_sensitivity.csv",
+    )
+""")
 code(source("validate_routes"))
 md("""## Within-player comparison
 
