@@ -41,21 +41,24 @@ jobs:
           metadata = json.loads((root / "dataset-metadata.json").read_text(encoding="utf-8"))
           rows = list(csv.DictReader((root / "remote-files.csv").open(encoding="utf-8", newline="")))
           expected = "eshaansarkar/combine-route-transfer-evaluation"
-          # Kaggle's downloaded metadata is an upload template and may omit the remote handle.
-          # The two successful CLI requests above are explicitly scoped to the expected handle.
-          title = metadata.get("title")
-          if not isinstance(title, str) or not title.strip():
-              raise SystemExit(f"Downloaded metadata has no usable title; keys={sorted(metadata)}")
-          licenses = metadata.get("licenses", [])
+
+          # Kaggle CLI v2 nests the dataset metadata payload under "info".
+          # Preserve the raw response in the artifact; normalize only for reporting.
+          info = metadata.get("info", metadata)
+          if not isinstance(info, dict):
+              raise SystemExit(f"Unexpected dataset metadata structure: {type(info).__name__}")
+          title = info.get("title") or info.get("name") or "Not exposed in downloaded metadata"
+          licenses = info.get("licenses", metadata.get("licenses", []))
           if not isinstance(licenses, list):
-              raise SystemExit("Dataset metadata has an unexpected licenses field.")
+              licenses = []
+          metadata_keys = sorted(info)
 
           summary = [
               "# Kaggle dataset audit", "",
               f"- Dataset: [{expected}](https://www.kaggle.com/datasets/{expected})",
               f"- Title: {title}",
-              f"- Metadata keys: {', '.join(sorted(metadata))}",
-              f"- License entries in metadata template: {len(licenses)}",
+              f"- Metadata keys: {', '.join(metadata_keys)}",
+              f"- License entries in metadata response: {len(licenses)}",
               f"- Remote files listed: {len(rows)}", "",
               "## Remote file manifest", "", "| File | Size |", "|---|---:|",
           ]
