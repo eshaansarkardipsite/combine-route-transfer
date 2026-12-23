@@ -76,7 +76,7 @@ jobs:
           destination.parent.mkdir(parents=True, exist_ok=True)
           shutil.copyfile(source_notebook, destination)
           notebook = json.loads(destination.read_text(encoding="utf-8"))
-          if not any("route_taxonomy_audit" in "".join(cell.get("source", [])) for cell in notebook.get("cells", [])):
+          if not any("route taxonomy audit" in "".join(cell.get("source", [])).casefold() or "route_taxonomy_audit" in "".join(cell.get("source", [])) for cell in notebook.get("cells", [])):
               raise SystemExit("Generated notebook is missing the route taxonomy audit cell.")
           print(f"Prepared {code_file} from the repository builder; retained Kaggle's existing metadata and data-source attachments.")
           PY
