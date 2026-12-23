@@ -63,6 +63,16 @@ jobs:
           if not isinstance(metadata, dict):
               raise SystemExit("Downloaded Kaggle metadata is not a JSON object.")
 
+          # The metadata download endpoint omits the slug required by the
+          # Kaggle CLI's version command. Restore the known dataset identity
+          # and a stable title before publishing the existing dataset.
+          metadata["id"] = "eshaansarkar/combine-route-transfer-evaluation"
+          metadata.setdefault("title", "Combine Route Transfer Evaluation")
+          metadata_path.write_text(
+              json.dumps(metadata, indent=2) + "\\n",
+              encoding="utf-8",
+          )
+
           required = ("data_card.md", "game_window_sensitivity.csv", "separation_evaluation.csv")
           for name in required:
               path = source / name
