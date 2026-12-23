@@ -231,7 +231,7 @@ jobs:
         if: inputs.execute_after_publish
         uses: actions/upload-artifact@v4
         with:
-          name: route-taxonomy-audit-v\${{ steps.publish.outputs.version }}
+          name: route-taxonomy-audit-v${{ steps.publish.outputs.version }}
           path: route_taxonomy_audit/
           if-no-files-found: error
           retention-days: 30
