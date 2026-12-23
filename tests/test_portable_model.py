@@ -76,3 +76,26 @@ def test_each_player_needs_two_distinct_routes():
     frame = frame[~((frame.nfl_id == 0) & (frame.route != "GO"))]
     with pytest.raises(ValueError, match="at least two distinct routes"):
         predict_model(frame.drop(columns="separation"), fit_model(synthetic_frame()))
+
+
+def test_published_format_one_model_remains_loadable():
+    frame = synthetic_frame()
+    state = fit_model(frame)
+    legacy = dict(state)
+    legacy["format_version"] = 1
+    legacy.pop("context_median")
+    inference = frame.drop(columns="separation")
+    predictions = predict_model(inference, legacy)
+    assert np.isfinite(predictions).all()
+
+
+def test_legacy_model_rejects_missing_context_instead_of_returning_nan():
+    frame = synthetic_frame()
+    state = fit_model(frame)
+    legacy = dict(state)
+    legacy["format_version"] = 1
+    legacy.pop("context_median")
+    inference = frame.drop(columns="separation").copy()
+    inference.loc[inference.index[0], "distance"] = np.nan
+    with pytest.raises(ValueError, match="Legacy format-1"):
+        predict_model(inference, legacy)
