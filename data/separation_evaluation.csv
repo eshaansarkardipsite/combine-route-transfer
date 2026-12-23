@@ -1,0 +1,9 @@
+scope,year,model,players,mean_routes_per_player,rmse_yards
+held_out_draft_class,2023,base,22,3.5,0.362540
+held_out_draft_class,2023,matched,22,3.5,0.372745
+held_out_draft_class,2024,base,17,2.764706,0.356074
+held_out_draft_class,2024,matched,17,2.764706,0.352456
+held_out_draft_class,2025,base,14,3.285714,0.355264
+held_out_draft_class,2025,matched,14,3.285714,0.347054
+pooled_player_weighted,all,base,53,3.207547,0.358560
+pooled_player_weighted,all,matched,53,3.207547,0.359631
