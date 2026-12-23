@@ -73,7 +73,10 @@ def _design(frame, state):
     b = (b - np.array(state["base_mean"])) / np.array(state["base_scale"])
 
     context = d[CONTEXT].to_numpy(float)
-    context = np.where(np.isnan(context), np.array(state["context_median"]), context)
+    if "context_median" in state:
+        context = np.where(np.isnan(context), np.array(state["context_median"]), context)
+    elif np.isnan(context).any():
+        raise ValueError("Legacy format-1 models require complete context values")
     context = (context - np.array(state["context_mean"])) / np.array(state["context_scale"])
 
     r = np.column_stack([(d.route == v).astype(float) for v in ROUTES])
@@ -143,7 +146,7 @@ def fit_model(frame, alpha=10):
 def predict_model(frame, state):
     """Predict relative separation in yards; no NFL separation labels are needed."""
     d = _validate_frame(frame, require_target=False)
-    if state.get("format_version") != 2:
+    if state.get("format_version") not in (1, 2):
         raise ValueError("Unsupported model format; refit with the current model code")
     if set(state.get("routes", [])) != set(ROUTES):
         raise ValueError("Model route specification does not match this implementation")
