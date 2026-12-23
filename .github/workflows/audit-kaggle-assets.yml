@@ -1,0 +1,74 @@
+name: Audit Kaggle assets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kaggle-asset-audit
+  cancel-in-progress: false
+
+jobs:
+  audit-dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: kaggle-publish
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Kaggle CLI
+        run: python -m pip install --upgrade kaggle
+
+      - name: Retrieve existing dataset metadata and file manifest
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p audit/dataset
+          test -n "$KAGGLE_API_TOKEN"
+          kaggle datasets metadata eshaansarkar/combine-route-transfer-evaluation --path audit/dataset
+          kaggle datasets files eshaansarkar/combine-route-transfer-evaluation --csv > audit/dataset/remote-files.csv
+          python - <<'PY'
+          import csv, json
+          from pathlib import Path
+
+          root = Path("audit/dataset")
+          metadata = json.loads((root / "dataset-metadata.json").read_text(encoding="utf-8"))
+          rows = list(csv.DictReader((root / "remote-files.csv").open(encoding="utf-8", newline="")))
+          expected = "eshaansarkar/combine-route-transfer-evaluation"
+          if metadata.get("id") != expected:
+              raise SystemExit(f"Dataset handle mismatch: {metadata.get('id')!r}")
+          summary = [
+              "# Kaggle dataset audit",
+              "",
+              f"- Dataset: [{expected}](https://www.kaggle.com/datasets/{expected})",
+              f"- Title: {metadata.get('title', 'unknown')}",
+              f"- Remote files listed: {len(rows)}",
+              "",
+              "## Remote file manifest",
+              "",
+              "| File | Size |",
+              "|---|---:|",
+          ]
+          for row in rows:
+              name = row.get("name") or row.get("fileName") or str(row)
+              size = row.get("totalBytes") or row.get("size") or "unknown"
+              summary.append(f"| {name} | {size} |")
+          Path("audit/dataset/summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write("\n".join(summary) + "\n")
+          print(f"Verified dataset metadata for {expected}; {len(rows)} remote file entries.")
+          PY
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaggle-dataset-audit
+          path: audit/dataset/
+          if-no-files-found: error
+          retention-days: 14
