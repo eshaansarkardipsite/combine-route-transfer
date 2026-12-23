@@ -1,6 +1,5 @@
 from pathlib import Path
 import json
-import re
 
 root=Path("work/kaggle_notebook")
 root.mkdir(exist_ok=True)
@@ -25,7 +24,10 @@ print("Competition files available:", all((DATA / f).exists() for f in ["players
 """)
 def source(name):
     s=Path("work",name+".py").read_text(encoding="utf-8")
-    s=re.sub(r'(?m)^D\\s*=\\s*Path\\("work/data/raw/nfl-big-data-bowl-2027"\\)\\s*
+    s=s.replace('D=Path("work/data/raw/nfl-big-data-bowl-2027")',"D=DATA")
+    s=s.replace('D = Path("work/data/raw/nfl-big-data-bowl-2027")',"D=DATA")
+    s=s.replace('O=Path("work/research")',"O=OUT")
+    s=s.replace('O = Path("work/research")',"O=OUT")
     s=s.replace("from recovery import transitions","")
     s=s.replace("from robust_relative import evaluate","")
     s=s.replace("from game_speed_validate import evaluate_game","")
